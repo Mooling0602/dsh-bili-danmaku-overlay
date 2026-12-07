@@ -352,6 +352,37 @@ export async function fetchCredential(): Promise<Credential> {
   }
 }
 
+/** The live room the Host detected as the signed-in account's own. */
+export interface OwnRoom {
+  readonly ok: boolean
+  /** `ok` when a room was found; the other values say why not. */
+  readonly state: 'ok' | 'signed-out' | 'no-room' | 'disabled' | 'error'
+  /** Real room id, present when `state` is `ok`. */
+  readonly roomId?: number
+  /** Account name, present when `state` is `ok`. */
+  readonly uname?: string
+  /** Failure detail, present when `state` is `error`. */
+  readonly message?: string
+}
+
+/**
+ * Ask the Host which live room belongs to the signed-in account.
+ *
+ * A failed request returns null rather than an invented state, because the
+ * caller's honest move is to keep what it already knew and try again the
+ * next time the menu opens.
+ *
+ * @returns the detection, or null when the Host could not be asked.
+ */
+export async function fetchOwnRoom(): Promise<OwnRoom | null> {
+  try {
+    const response = await fetch(`${BASE}/api/own-room`)
+    return (await response.json()) as OwnRoom
+  } catch {
+    return null
+  }
+}
+
 /** What a completed sign-in attempt reports. */
 export interface QrPollResult {
   readonly ok: boolean

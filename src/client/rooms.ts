@@ -55,6 +55,14 @@ export interface RoomInstance {
   readonly key: string
   /** The room id as the user typed it. */
   readonly room: string
+  /**
+   * The real room id the Host resolved this input to, 0 until it reports one.
+   *
+   * A short id and the real id describe the same room, so once the stream has
+   * announced the resolved id this is the value that recognises the room,
+   * whatever form the reader originally typed.
+   */
+  realId: number
   /** Connection state for the status dot. */
   state: RoomState
   /** Whether a window shows this room or it sits inside the ball. */
@@ -138,6 +146,7 @@ export class RoomStore {
     this.instance = {
       key: `room-${Math.random().toString(36).slice(2, 10)}`,
       room,
+      realId: 0,
       state: 'idle',
       view: 'window',
       items: [],
@@ -245,7 +254,10 @@ export class RoomStore {
     })
 
     source.addEventListener('room', (event) => {
-      const data = parseEvent<{ liveStatus?: number }>((event as MessageEvent).data)
+      const data = parseEvent<{ liveStatus?: number; roomId?: number }>((event as MessageEvent).data)
+      if (data?.roomId !== undefined && data.roomId > 0 && data.roomId !== this.instance.realId) {
+        this.set({ realId: data.roomId })
+      }
       if (data?.liveStatus === undefined || data.liveStatus === 1) return
       this.set({ notice: '主播暂未开播' })
     })

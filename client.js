@@ -130,6 +130,14 @@ window.__ModuleLoader__.load({
           return { ok: false, configured: false, code: "unreachable" };
         }
       }
+      async function fetchOwnRoom() {
+        try {
+          const response = await fetch(`${BASE}/api/own-room`);
+          return await response.json();
+        } catch {
+          return null;
+        }
+      }
       async function startQrLogin() {
         try {
           const response = await fetch(`${BASE}/api/qr-login/start`, { method: "POST" });
@@ -364,6 +372,7 @@ window.__ModuleLoader__.load({
           this.instance = {
             key: `room-${Math.random().toString(36).slice(2, 10)}`,
             room,
+            realId: 0,
             state: "idle",
             view: "window",
             items: [],
@@ -454,6 +463,9 @@ window.__ModuleLoader__.load({
           });
           source.addEventListener("room", (event) => {
             const data = parseEvent(event.data);
+            if (data?.roomId !== void 0 && data.roomId > 0 && data.roomId !== this.instance.realId) {
+              this.set({ realId: data.roomId });
+            }
             if (data?.liveStatus === void 0 || data.liveStatus === 1) return;
             this.set({ notice: "主播暂未开播" });
           });
@@ -803,6 +815,19 @@ window.__ModuleLoader__.load({
         const reopenable = props.candidates.filter(
           (entry) => !entry.live && entry.room !== props.configuredRoom
         );
+        const ownEntry = (() => {
+          const own = props.ownRoom;
+          if (own === null || own.state === "disabled" || own.state === "error") return null;
+          if (own.state === "ok") {
+            if (own.roomId === void 0) return null;
+            const roomId = own.roomId;
+            const typed = props.configuredRoom.trim();
+            const pinned = String(roomId) === typed || props.rooms.some((instance) => instance.room === typed && instance.realId === roomId);
+            if (pinned) return null;
+            return { kind: "ok", roomId };
+          }
+          return { kind: own.state };
+        })();
         const [idle, setIdle] = (0, import_react.useState)(false);
         const [draft, setDraft] = (0, import_react.useState)("");
         const [editing, setEditing] = (0, import_react.useState)(null);
@@ -993,6 +1018,101 @@ window.__ModuleLoader__.load({
                     }
                   ),
                   /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { style: { flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: `${ds(4)}px 0` }, children: [
+                    ownEntry !== null ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                      "div",
+                      {
+                        style: {
+                          display: "flex",
+                          alignItems: "center",
+                          gap: ds(6),
+                          padding: `${ds(6)}px ${ds(11)}px`,
+                          borderBottom: "1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.14))"
+                        },
+                        children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                            "span",
+                            {
+                              style: {
+                                width: ds(7),
+                                height: ds(7),
+                                borderRadius: 999,
+                                flex: "0 0 auto",
+                                // The own room is offered rather than monitored, so it carries
+                                // the neutral tone every other candidate does.
+                                background: "var(--dsw-alias-label-tertiary, #999)"
+                              }
+                            }
+                          ),
+                          ownEntry.kind === "ok" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                            "button",
+                            {
+                              type: "button",
+                              onClick: props.onOpenOwnRoom,
+                              title: t("openOwnRoom"),
+                              style: {
+                                flex: "1 1 auto",
+                                minWidth: 0,
+                                padding: 0,
+                                border: "none",
+                                background: "transparent",
+                                textAlign: "left",
+                                cursor: "pointer",
+                                color: "var(--dsw-alias-label-primary, #222)",
+                                font: "inherit",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap"
+                              },
+                              children: [
+                                t("ownRoom"),
+                                " #",
+                                ownEntry.roomId
+                              ]
+                            }
+                          ) : ownEntry.kind === "signed-out" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+                            "button",
+                            {
+                              type: "button",
+                              onClick: props.onOwnRoomSignIn,
+                              title: t("ownRoomSignInTitle"),
+                              style: {
+                                flex: "1 1 auto",
+                                minWidth: 0,
+                                padding: 0,
+                                border: "none",
+                                background: "transparent",
+                                textAlign: "left",
+                                cursor: "pointer",
+                                color: "var(--dsw-alias-label-secondary, #666)",
+                                font: "inherit",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap"
+                              },
+                              children: [
+                                t("ownRoom"),
+                                " · ",
+                                t("ownRoomSignedOut")
+                              ]
+                            }
+                          ) : /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+                            "span",
+                            {
+                              style: {
+                                flex: "1 1 auto",
+                                minWidth: 0,
+                                fontSize: ds(12),
+                                color: "var(--dsw-alias-label-tertiary, #999)",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap"
+                              },
+                              children: t("ownRoomNoRoom")
+                            }
+                          )
+                        ]
+                      }
+                    ) : null,
                     props.configuredRoom !== "" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
                       "div",
                       {
@@ -1594,6 +1714,12 @@ window.__ModuleLoader__.load({
           kind: "switch"
         },
         {
+          field: "showOwnRoom",
+          label: "显示我的直播间",
+          hint: "在悬浮球菜单中显示自动识别的本账号直播间条目；未登录时点击该条目可扫码登录。关闭后不再识别。",
+          kind: "switch"
+        },
+        {
           field: "checkCredentialOnLoad",
           label: "加载时检查登录",
           hint: "页面加载时检查登录凭据，不可用时弹窗说明。仅在自动连接开启时生效，否则加载时插件不主动做任何事，弹窗无从解释。",
@@ -2046,6 +2172,11 @@ window.__ModuleLoader__.load({
         noRooms: "还没有监控中的直播间",
         recentRooms: "最近连接",
         configuredRoom: "默认直播间",
+        ownRoom: "我的直播间",
+        ownRoomSignedOut: "登录后可用",
+        ownRoomNoRoom: "当前账号没有直播间",
+        openOwnRoom: "打开我的直播间",
+        ownRoomSignInTitle: "去扫码登录",
         openRoom: "打开",
         forgetRoom: "从最近连接移除",
         waitingNew: "等待新弹幕…",
@@ -2141,6 +2272,11 @@ window.__ModuleLoader__.load({
         noRooms: "No rooms are being monitored",
         recentRooms: "Recently connected",
         configuredRoom: "Default room",
+        ownRoom: "My live room",
+        ownRoomSignedOut: "available after sign-in",
+        ownRoomNoRoom: "This account has no live room",
+        openOwnRoom: "Open my live room",
+        ownRoomSignInTitle: "Start the QR sign-in",
         openRoom: "Open",
         forgetRoom: "Remove from recently connected",
         waitingNew: "Waiting for new danmaku…",
@@ -3437,11 +3573,16 @@ window.__ModuleLoader__.load({
           checkCredentialOnLoad: true
         });
         const [credential, setCredential] = (0, import_react6.useState)(null);
+        const [ownRoom, setOwnRoom] = (0, import_react6.useState)(null);
         const [notice, setNotice] = (0, import_react6.useState)(null);
         const [qrOpen, setQrOpen] = (0, import_react6.useState)(false);
         const openQrLogin = (0, import_react6.useCallback)(() => {
           setNotice(null);
           setQrOpen(true);
+        }, []);
+        const applyOwnRoom = (0, import_react6.useCallback)((next) => {
+          if (next === null || next.state === "error") return;
+          setOwnRoom(next);
         }, []);
         const [front, setFront] = (0, import_react6.useState)(() => readFront(saved));
         (0, import_react6.useEffect)(
@@ -3490,12 +3631,16 @@ window.__ModuleLoader__.load({
             disposed = true;
           };
         }, [adoptBoot]);
+        (0, import_react6.useEffect)(() => {
+          void fetchOwnRoom().then(applyOwnRoom);
+        }, [applyOwnRoom]);
         const refreshCredential = (0, import_react6.useCallback)(() => {
           void fetchCredential().then((next) => setCredential(next));
         }, []);
         const afterSignIn = (0, import_react6.useCallback)(() => {
           refreshCredential();
-        }, [refreshCredential]);
+          void fetchOwnRoom().then(applyOwnRoom);
+        }, [refreshCredential, applyOwnRoom]);
         (0, import_react6.useEffect)(() => {
           if (config.checkCredentialOnLoad !== true) return;
           if (config.autoConnect !== true) return;
@@ -3681,6 +3826,39 @@ window.__ModuleLoader__.load({
           store.disconnect();
           store.connect();
         }, []);
+        const explainCredential = (0, import_react6.useCallback)(() => {
+          const spec = credentialNotice({ credential, t, onQrLogin: openQrLogin });
+          if (spec !== null) setNotice(spec);
+        }, [credential, t, openQrLogin]);
+        const ownRoomSignIn = (0, import_react6.useCallback)(() => {
+          const spec = credentialNotice({ credential, t, onQrLogin: openQrLogin });
+          if (spec !== null) {
+            setNotice(spec);
+            return;
+          }
+          if (credential === null) {
+            void fetchCredential().then((fresh) => {
+              setCredential(fresh);
+              const next = credentialNotice({ credential: fresh, t, onQrLogin: openQrLogin });
+              if (next !== null) setNotice(next);
+              else openQrLogin();
+            });
+            return;
+          }
+          openQrLogin();
+        }, [credential, t, openQrLogin]);
+        const openOwnRoom = (0, import_react6.useCallback)(() => {
+          if (ownRoom?.state !== "ok" || ownRoom.roomId === void 0) return;
+          const id = String(ownRoom.roomId);
+          for (const store of stores.current.values()) {
+            const snapshot = store.getSnapshot();
+            if (snapshot.room === id || snapshot.realId === ownRoom.roomId) {
+              setView(snapshot.key, "window");
+              return;
+            }
+          }
+          addRoom(id);
+        }, [ownRoom, setView, addRoom]);
         const canReply = Boolean(credential?.configured && credential.hasCsrf);
         const replyReason = !credential ? "" : credential.ok === false ? t("hostNotReady") : !credential.configured ? credential.error ?? t("noCredential") : !credential.hasCsrf ? t("credentialHint") : "";
         const sendTo = (0, import_react6.useCallback)(
@@ -3753,6 +3931,9 @@ window.__ModuleLoader__.load({
               candidates,
               configuredRoom: config.defaultRoom,
               credential,
+              ownRoom,
+              onOpenOwnRoom: openOwnRoom,
+              onOwnRoomSignIn: ownRoomSignIn,
               menuBox,
               onMenuResize: setMenuBox,
               size: ballSize,
@@ -3760,7 +3941,10 @@ window.__ModuleLoader__.load({
               open: menuOpen,
               onToggleMenu: () => {
                 setMenuOpen((value) => {
-                  if (!value) refreshCredential();
+                  if (!value) {
+                    refreshCredential();
+                    void fetchOwnRoom().then(applyOwnRoom);
+                  }
                   return !value;
                 });
               },
@@ -3778,10 +3962,7 @@ window.__ModuleLoader__.load({
                 setBallPlace(place);
                 persist(order, ballSize);
               },
-              onCredentialClick: () => {
-                const spec = credentialNotice({ credential, t, onQrLogin: openQrLogin });
-                if (spec !== null) setNotice(spec);
-              }
+              onCredentialClick: explainCredential
             }
           ),
           /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(

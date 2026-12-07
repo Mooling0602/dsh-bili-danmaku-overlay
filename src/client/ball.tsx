@@ -23,7 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type React from 'react'
 
 import { clampLength } from './api.ts'
-import type { Credential } from './api.ts'
+import type { Credential, OwnRoom } from './api.ts'
 import type { CopyKey } from './copy.ts'
 import { CloseIcon, EditIcon, HidePanelIcon, ShowPanelIcon } from './icons.tsx'
 import { credentialSummary } from './notices.ts'
@@ -111,6 +111,18 @@ export interface BallProps {
   readonly candidates: readonly RoomCandidate[]
   /** The room dsh is configured to open, shown first; empty when unset. */
   readonly configuredRoom: string
+  /**
+   * The room the Host detected as the signed-in account's own.
+   *
+   * Null keeps the row off the menu: it covers both the state before the first
+   * answer arrives and the fallback a failed detection leaves behind, and an
+   * empty promise of a row is worse than none.
+   */
+  readonly ownRoom: OwnRoom | null
+  /** Open the detected own room; reveal it when monitored, connect otherwise. */
+  readonly onOpenOwnRoom: () => void
+  /** Ask for a sign-in, used while the own-room row found no working account. */
+  readonly onOwnRoomSignIn: () => void
   readonly size: number
   /**
    * Zoom for the menu's contents, as a percentage of their declared size.
@@ -421,6 +433,32 @@ export function FloatingBall(props: BallProps) {
   const reopenable = props.candidates.filter(
     (entry) => !entry.live && entry.room !== props.configuredRoom,
   )
+  /**
+   * The own-room row, narrowed to the one thing it renders.
+   *
+   * A disabled switch and a failed detection keep the row off the menu. A room
+   * the reader already pinned by configuring it as the default shows one row,
+   * because two headings naming one room read as two rooms; the configured
+   * string may be a short id, so a connected store's resolved real id is the
+   * second comparison.
+   */
+  const ownEntry = (() => {
+    const own = props.ownRoom
+    if (own === null || own.state === 'disabled' || own.state === 'error') return null
+    if (own.state === 'ok') {
+      // The Host contract always carries the id on `ok`; the guard keeps a
+      // contract-breaking answer from rendering a heading with no number.
+      if (own.roomId === undefined) return null
+      const roomId = own.roomId
+      const typed = props.configuredRoom.trim()
+      const pinned =
+        String(roomId) === typed ||
+        props.rooms.some((instance) => instance.room === typed && instance.realId === roomId)
+      if (pinned) return null
+      return { kind: 'ok' as const, roomId }
+    }
+    return { kind: own.state }
+  })()
   const [idle, setIdle] = useState(false)
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -791,6 +829,88 @@ export function FloatingBall(props: BallProps) {
               so the input row and the buttons below it stay reachable. `minHeight: 0`
               is what lets a flex child shrink below its content and scroll. */}
           <div style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: `${ds(4)}px 0` }}>
+            {ownEntry !== null ? (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: ds(6),
+                  padding: `${ds(6)}px ${ds(11)}px`,
+                  borderBottom: '1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.14))',
+                }}
+              >
+                <span
+                  style={{
+                    width: ds(7),
+                    height: ds(7),
+                    borderRadius: 999,
+                    flex: '0 0 auto',
+                    // The own room is offered rather than monitored, so it carries
+                    // the neutral tone every other candidate does.
+                    background: 'var(--dsw-alias-label-tertiary, #999)',
+                  }}
+                />
+                {ownEntry.kind === 'ok' ? (
+                  <button
+                    type="button"
+                    onClick={props.onOpenOwnRoom}
+                    title={t('openOwnRoom')}
+                    style={{
+                      flex: '1 1 auto',
+                      minWidth: 0,
+                      padding: 0,
+                      border: 'none',
+                      background: 'transparent',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      color: 'var(--dsw-alias-label-primary, #222)',
+                      font: 'inherit',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {t('ownRoom')} #{ownEntry.roomId}
+                  </button>
+                ) : ownEntry.kind === 'signed-out' ? (
+                  <button
+                    type="button"
+                    onClick={props.onOwnRoomSignIn}
+                    title={t('ownRoomSignInTitle')}
+                    style={{
+                      flex: '1 1 auto',
+                      minWidth: 0,
+                      padding: 0,
+                      border: 'none',
+                      background: 'transparent',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      color: 'var(--dsw-alias-label-secondary, #666)',
+                      font: 'inherit',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {t('ownRoom')} · {t('ownRoomSignedOut')}
+                  </button>
+                ) : (
+                  <span
+                    style={{
+                      flex: '1 1 auto',
+                      minWidth: 0,
+                      fontSize: ds(12),
+                      color: 'var(--dsw-alias-label-tertiary, #999)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {t('ownRoomNoRoom')}
+                  </span>
+                )}
+              </div>
+            ) : null}
             {props.configuredRoom !== '' ? (
               <div
                 style={{

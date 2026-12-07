@@ -34,6 +34,7 @@ import {
   DEFAULT_WINDOW_WIDTH,
   fetchConfig,
   fetchCredential,
+  fetchOwnRoom,
   loadState,
   MAX_WINDOW_HEIGHT,
   MAX_WINDOW_WIDTH,
@@ -44,6 +45,7 @@ import {
   saveState,
   sendReply,
   type Credential,
+  type OwnRoom,
   type RemoteConfig,
   type SavedRoom,
   type SavedState,
@@ -179,6 +181,14 @@ export function Overlay(props: OverlayProps) {
   })
   const [credential, setCredential] = useState<Credential | null>(null)
   /**
+   * The room the Host last identified as the signed-in account's own.
+   *
+   * Null is the "nothing usable to show" state rather than another verdict: a
+   * detection that failed leaves whatever this already held in place, because
+   * one failed probe is not evidence that the account changed.
+   */
+  const [ownRoom, setOwnRoom] = useState<OwnRoom | null>(null)
+  /**
    * The notice currently raised over the page, or null when none is.
    *
    * A notice is raised by an action rather than by the credential's state alone.
@@ -208,6 +218,18 @@ export function Overlay(props: OverlayProps) {
   const openQrLogin = useCallback((): void => {
     setNotice(null)
     setQrOpen(true)
+  }, [])
+
+  /**
+   * Absorb one detection result.
+   *
+   * A failed request or an `error` state leaves the previous value alone, so a
+   * network blip cannot withdraw a row the reader was just offered. The next
+   * menu open is the retry.
+   */
+  const applyOwnRoom = useCallback((next: OwnRoom | null): void => {
+    if (next === null || next.state === 'error') return
+    setOwnRoom(next)
   }, [])
   /**
    * Browser-owned presentation settings.
@@ -325,6 +347,12 @@ export function Overlay(props: OverlayProps) {
     }
   }, [adoptBoot])
 
+  // The own-room row is part of the menu's account section, so it is read once
+  // on load and refreshed together with the credential each time the menu opens.
+  useEffect(() => {
+    void fetchOwnRoom().then(applyOwnRoom)
+  }, [applyOwnRoom])
+
   /**
    * Re-read the credential, and keep the menu's reading current.
    *
@@ -339,15 +367,17 @@ export function Overlay(props: OverlayProps) {
   }, [])
 
   /**
-   * Re-read the credential after a completed sign-in.
+   * Re-read the credential and the own room after a completed sign-in.
    *
-   * The surface has just replaced the stored login, so the menu's row and the reply box
-   * have to see the new one; without this they keep reporting the condition that made
-   * the reader reach for the sign-in in the first place.
+   * The surface has just replaced the stored login, so the menu's rows, the
+   * reply box and the detected room all have to see the new account; without
+   * this they keep reporting the condition that made the reader reach for the
+   * sign-in in the first place.
    */
   const afterSignIn = useCallback((): void => {
     refreshCredential()
-  }, [refreshCredential])
+    void fetchOwnRoom().then(applyOwnRoom)
+  }, [refreshCredential, applyOwnRoom])
 
   /**
    * The load-time check, which is also the only place a notice is raised on its own.
@@ -642,6 +672,74 @@ export function Overlay(props: OverlayProps) {
     store.connect()
   }, [])
 
+  /**
+   * Explain the credential condition as a notice.
+   *
+   * The menu's credential row leads here: it is inert while the credential is
+   * healthy or merely unverified, and the notice is what words the rest.
+   */
+  const explainCredential = useCallback((): void => {
+    // The menu already knows which condition it is describing, so the notice
+    // is built from the same reading rather than re-fetching a second one.
+    const spec = credentialNotice({ credential, t, onQrLogin: openQrLogin })
+    if (spec !== null) setNotice(spec)
+  }, [credential, t, openQrLogin])
+
+  /**
+   * Start the sign-in the own-room row promises.
+   *
+   * The credential row may stay inert when it has nothing to say, but this row
+   * advertises that sign-in is what unblocks it, so a press must always lead
+   * somewhere. The notice is preferred when a reading can word it, and the
+   * QR panel itself is the fallback, covering both a reading that has not
+   * arrived yet and one the Host could not be asked for.
+   */
+  const ownRoomSignIn = useCallback((): void => {
+    const spec = credentialNotice({ credential, t, onQrLogin: openQrLogin })
+    if (spec !== null) {
+      setNotice(spec)
+      return
+    }
+    if (credential === null) {
+      // The menu opened before the first reading arrived, so ask now rather
+      // than explain nothing. A reading that still cannot word a notice falls
+      // through to the panel, which is the row's promise.
+      void fetchCredential().then((fresh) => {
+        setCredential(fresh)
+        const next = credentialNotice({ credential: fresh, t, onQrLogin: openQrLogin })
+        if (next !== null) setNotice(next)
+        else openQrLogin()
+      })
+      return
+    }
+    // A reading exists but says nothing: either it looks healthy while the
+    // detection disagrees, or the Host could not be asked. The panel is the
+    // honest answer to a press that asked to sign in.
+    openQrLogin()
+  }, [credential, t, openQrLogin])
+
+  /**
+   * Open the detected own room.
+   *
+   * A room that is already monitored is revealed rather than re-added: the
+   * reader asked to see their room, and a second store for the same stream is
+   * what the comparison below exists to prevent. It runs on the resolved real
+   * id as well as the typed string, so a room once added by its short id is
+   * still recognised.
+   */
+  const openOwnRoom = useCallback(() => {
+    if (ownRoom?.state !== 'ok' || ownRoom.roomId === undefined) return
+    const id = String(ownRoom.roomId)
+    for (const store of stores.current.values()) {
+      const snapshot = store.getSnapshot()
+      if (snapshot.room === id || snapshot.realId === ownRoom.roomId) {
+        setView(snapshot.key, 'window')
+        return
+      }
+    }
+    addRoom(id)
+  }, [ownRoom, setView, addRoom])
+
   const canReply = Boolean(credential?.configured && credential.hasCsrf)
   const replyReason = !credential
     ? ''
@@ -734,16 +832,23 @@ export function Overlay(props: OverlayProps) {
         candidates={candidates}
         configuredRoom={config.defaultRoom}
         credential={credential}
+        ownRoom={ownRoom}
+        onOpenOwnRoom={openOwnRoom}
+        onOwnRoomSignIn={ownRoomSignIn}
         menuBox={menuBox}
         onMenuResize={setMenuBox}
         size={ballSize}
         uiScale={front.uiScale}
         open={menuOpen}
         onToggleMenu={() => {
-          // Opening the menu is the moment the user is asking about the login, so
-          // the reading is refreshed then rather than left as it was at load.
+          // Opening the menu is the moment the user is asking about the
+          // account: the login reading and the detected room refresh together
+          // rather than sitting at whatever load reported.
           setMenuOpen((value) => {
-            if (!value) refreshCredential()
+            if (!value) {
+              refreshCredential()
+              void fetchOwnRoom().then(applyOwnRoom)
+            }
             return !value
           })
         }}
@@ -761,12 +866,7 @@ export function Overlay(props: OverlayProps) {
           setBallPlace(place)
           persist(order, ballSize)
         }}
-        onCredentialClick={() => {
-          // The menu already knows which condition it is describing, so the notice
-          // is built from the same reading rather than re-fetching a second one.
-          const spec = credentialNotice({ credential, t, onQrLogin: openQrLogin })
-          if (spec !== null) setNotice(spec)
-        }}
+        onCredentialClick={explainCredential}
       />
       <Dialog
         spec={notice}

@@ -9,6 +9,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
+import { resolveOwnRoom } from './anchor.ts'
 import { credentialStatus, BiliError } from './credentials.ts'
 import { pollQrLogin, qrDiagnostics, startQrLogin } from './qrlogin.ts'
 import { readRefreshLog } from './refreshlog.ts'
@@ -145,6 +146,20 @@ export async function route(
         loggedInAt: scanned.loggedInAt,
       },
     })
+    return
+  }
+
+  // The pinned row answers "which room is mine" without typing a number, and
+  // the Host gates it so a switched-off row spends no upstream call. The page
+  // asks again on every menu open, which is also what makes a settings
+  // toggle apply without a reload.
+  if (path === '/api/own-room' && request.method === 'GET') {
+    if (!limits.showOwnRoom) {
+      sendJson(response, 200, { ok: true, state: 'disabled' })
+      return
+    }
+    const result = await resolveOwnRoom(limits.requestTimeoutMs, limits.preferCustomCredential)
+    sendJson(response, 200, { ok: true, ...result })
     return
   }
 

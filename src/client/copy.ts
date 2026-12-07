@@ -95,6 +95,11 @@ export type CopyKey =
   | 'noRooms'
   | 'recentRooms'
   | 'configuredRoom'
+  | 'ownRoom'
+  | 'ownRoomSignedOut'
+  | 'ownRoomNoRoom'
+  | 'openOwnRoom'
+  | 'ownRoomSignInTitle'
   | 'openRoom'
   | 'forgetRoom'
   | 'waitingNew'
@@ -202,6 +207,11 @@ export const zh: Dictionary = {
   noRooms: '还没有监控中的直播间',
   recentRooms: '最近连接',
   configuredRoom: '默认直播间',
+  ownRoom: '我的直播间',
+  ownRoomSignedOut: '登录后可用',
+  ownRoomNoRoom: '当前账号没有直播间',
+  openOwnRoom: '打开我的直播间',
+  ownRoomSignInTitle: '去扫码登录',
   openRoom: '打开',
   forgetRoom: '从最近连接移除',
   waitingNew: '等待新弹幕…',
@@ -307,6 +317,11 @@ export const en: Dictionary = {
   noRooms: 'No rooms are being monitored',
   recentRooms: 'Recently connected',
   configuredRoom: 'Default room',
+  ownRoom: 'My live room',
+  ownRoomSignedOut: 'available after sign-in',
+  ownRoomNoRoom: 'This account has no live room',
+  openOwnRoom: 'Open my live room',
+  ownRoomSignInTitle: 'Start the QR sign-in',
   openRoom: 'Open',
   forgetRoom: 'Remove from recently connected',
   waitingNew: 'Waiting for new danmaku…',

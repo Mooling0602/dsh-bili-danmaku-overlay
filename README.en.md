@@ -17,6 +17,7 @@ Shows Bilibili live-room danmaku in a floating overlay inside the [DeepSeek Harn
 - Live danmaku with automatic reconnect, and a history fallback when the live socket is unavailable
 - Multiple rooms at once, each in its own window
 - A round Bilibili television entry that shows the overall state and the newest danmaku, and opens a menu that manages every room and reopens any room this browser has connected to before
+- The ball menu detects the signed-in account's own live room and opens it with one click; the row offers the QR sign-in while no login works
 - Windows are titled with the room's real title; double-click to rename one temporarily
 - Resize a window from its bottom right corner, or minimize it to its title bar, or fold it back into the ball, none of which stops its stream
 - A room that is not streaming shows "not live" first; press View danmaku to reveal the list and unlock the input
@@ -85,6 +86,7 @@ Every option is editable on the plugin settings page and applies immediately.
 | `requestTimeoutMs` | `12000` | Request timeout |
 | `checkCredentialOnLoad` | `true` | Check the stored login on load and raise a notice when it is unusable. Takes effect only with `autoConnect` on |
 | `preferCustomCredential` | `true` | Prefer the credential in dsh refs over the login obtained by scanning a QR code; the other is used when the preferred one is unusable |
+| `showOwnRoom` | `true` | Show the detected own live room entry in the ball menu |
 
 ## Front-end settings
 

@@ -110,6 +110,12 @@ const FIELDS = [
     kind: 'switch',
   },
   {
+    field: 'showOwnRoom',
+    label: '显示我的直播间',
+    hint: '在悬浮球菜单中显示自动识别的本账号直播间条目；未登录时点击该条目可扫码登录。关闭后不再识别。',
+    kind: 'switch',
+  },
+  {
     field: 'checkCredentialOnLoad',
     label: '加载时检查登录',
     hint: '页面加载时检查登录凭据，不可用时弹窗说明。仅在自动连接开启时生效，否则加载时插件不主动做任何事，弹窗无从解释。',

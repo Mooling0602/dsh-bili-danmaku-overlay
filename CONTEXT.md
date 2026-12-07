@@ -22,6 +22,7 @@ The split matters in practice: a Host change reaches the running process after a
 | `src/credentials.ts` | Resolves the session from either store: the `BILIBILI_SESSDATA` and `BILIBILI_JCT` references in `~/.dsh/.credentials.yaml`, or the login `src/store.ts` holds. Names the store it used. |
 | `src/store.ts` | The credential this plugin owns, at `~/.dsh/bili-danmaku-overlay/credential.json`, written atomically with mode `600` in a `700` directory. |
 | `src/qrlogin.ts` | The QR sign-in flow: asks for a key, draws it as an SVG, polls until it resolves, then writes the login through `src/store.ts`. |
+| `src/anchor.ts` | Detects the signed-in account's own room through `nav` and `Master/info`, cached per credential. Never throws. |
 | `src/refresh.ts` | Renews a scanned login through the four call exchange, writing the new session before retiring the old token. Never throws. |
 | `src/refreshlog.ts` | Appends every renewal step to `~/.dsh/bili-danmaku-overlay/refresh.log` and reads the newest records back for diagnosis. Holds no tokens. |
 | `src/bili.ts` | Upstream HTTP: room resolution, WBI signing, history, stats, sending a danmaku. |
@@ -140,6 +141,16 @@ A scanned login renews itself, and a refs credential does not. Only the scanned 
 **The stored login is written at 600 inside a 700 directory, by rename.** The directory is created with that mode and the restriction is applied again in case it already existed, because `mkdirSync` leaves an existing directory's mode alone. The write goes to a sibling file which is then renamed over the target, so a crash mid-write leaves the previous working login in place rather than a half-written file that parses as nothing. A file that is absent, unreadable or not shaped like a login is treated as no login at all, since the caller's next move is the same in each case.
 
 **Only an unusable credential raises a notice, and "unusable" is narrower than "not valid".** `unknown` means the check could not reach Bilibili, and a request that never reached the Host is reported as `unreachable`; neither is the reader's to fix, and telling them to replace a working token is worse than saying nothing. Both stay visible as the neutral row in the menu.
+
+### The anchor's own room
+
+The menu offers a row for the room that belongs to the signed-in account, and `resolveOwnRoom` in `src/anchor.ts` finds it in two calls: `x/web-interface/nav` for the account's `mid`, then `live_user/v1/Master/info?uid=<mid>` for the `room_id`. Both carry the credential, resolved through the same two-store order as everything else and honouring `preferCustomCredential`, so the row names the account the plugin actually acts as. A missing login is `signed-out` and a login with no live room is `no-room`, and both are ordinary answers rather than errors: the row changes what it offers instead of the menu reporting a problem.
+
+A successful detection is cached in memory under the `SESSDATA` that produced it, and the no-credential case uses the empty string. The key is what keeps the cache honest, because the two stores can hold different accounts and a switch between them must re-detect rather than answer from the wrong account's room. A success never expires, because a room id does not change while the account holds it. A no-room answer is held for five minutes (`NO_ROOM_TTL_MS`), because an account can open a room after the first ask. An error is not held at all: the next menu open re-attempts, which is the retry the row's design promises.
+
+`showOwnRoom` is enforced by the route, not the resolver: with it off, `/api/own-room` answers `disabled` without an upstream call, and the page re-fetches each time the menu opens, so toggling the setting takes effect on the next open with no reload.
+
+Clicking the row opens the room, and a room already monitored is revealed through `setView(key, 'window')` rather than added twice. The comparison runs on the resolved real id as well as the typed string, so a room once added by its short id is still recognised. A room the configured `defaultRoom` already pins draws no row, because two headings naming one room read as two rooms. A failed detection keeps whatever the page already held, since one failed probe is not evidence that the account changed, and the next menu open is the retry. The `signed-out` row raises the same credential notice the credential row does, because the sign-in that notice offers is what unblocks this row too.
 
 ### Room resolution
 
@@ -314,6 +325,7 @@ Everything is mounted under `/bili-danmaku-overlay`.
 | --- | --- |
 | `GET /api/config` | The projected config plus `boot`. |
 | `GET /api/credential` | Whether a login is configured and whether Bilibili still accepts it, never the credential itself. |
+| `GET /api/own-room` | The room that belongs to the signed-in account, or `disabled` while `showOwnRoom` is off. |
 | `POST /api/qr-login/start` | Opens a QR sign-in session and returns the code to draw. |
 | `GET /api/qr-login/poll` | Polls that session until it resolves. |
 | `GET /api/qr-login/diagnostics` | What the Host recorded about the current sign-in session, for debugging. |

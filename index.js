@@ -2241,6 +2241,7 @@ var Config = Schema.object({
   heartbeatMs: Schema.natural().min(1e4).max(12e4).step(1e3).default(DEFAULT_HEARTBEAT_MS).volatile().description("Heartbeat interval for the upstream danmaku socket, in milliseconds.").i18n({ zh: "弹幕服务器心跳间隔（毫秒）。" }),
   showEnterMessages: Schema.boolean().default(true).volatile().description("Show “entered the room” notices in the overlay.").i18n({ zh: "在浮层显示“进入直播间”消息。" }),
   showSuperChat: Schema.boolean().default(true).volatile().description("Show super chat messages in the overlay.").i18n({ zh: "在浮层显示醒目留言。" }),
+  showOwnRoom: Schema.boolean().default(true).volatile().description("Pin the signed-in account's own live room in the ball menu. Turning it off stops the detection calls as well.").i18n({ zh: "显示「我的直播间」。在悬浮球菜单中固定显示自动识别的本账号直播间，关闭后不再识别。" }),
   requestTimeoutMs: Schema.natural().min(3e3).max(6e4).step(1e3).default(DEFAULT_REQUEST_TIMEOUT_MS).volatile().description("Timeout for one Bilibili API request, in milliseconds.").i18n({ zh: "请求 Bilibili 接口的超时时间（毫秒）。" }),
   preferCustomCredential: Schema.boolean().default(true).volatile().description("Prefer BILIBILI_SESSDATA and BILIBILI_JCT from the dsh refs credential, falling back to the scanned login when they are unusable.").i18n({ zh: "优先使用自定义凭据。启用后优先使用 dsh refs 凭据中配置的 BILIBILI_SESSDATA 和 BILIBILI_JCT，这些凭据不可用时回退到扫码登录获得的登录态。" }),
   checkCredentialOnLoad: Schema.boolean().default(true).volatile().description("Check the stored login when the page loads and raise a notice when it is unusable. Runs only while automatic connection is on, because otherwise the overlay does nothing on load for the notice to explain.").i18n({ zh: "自动检查登录凭据有效性。页面加载时检查，凭据不可用时弹窗说明。仅在自动连接开启时生效，否则加载时插件不主动做任何事，弹窗无从解释。" })
@@ -2262,6 +2263,7 @@ function readLimits(config) {
     requestTimeoutMs: readNumber(config?.requestTimeoutMs, DEFAULT_REQUEST_TIMEOUT_MS),
     showEnterMessages: readField(config?.showEnterMessages, true),
     showSuperChat: readField(config?.showSuperChat, true),
+    showOwnRoom: readField(config?.showOwnRoom, true),
     checkCredentialOnLoad: readField(config?.checkCredentialOnLoad, true),
     // True by default so an installation that already maintained refs credentials keeps
     // using them after upgrading. Reading the scanned store first would silently move
@@ -3359,6 +3361,79 @@ function registerDebugTools(tools) {
   };
 }
 
+// src/anchor.ts
+var NAV_URL = "https://api.bilibili.com/x/web-interface/nav";
+var MASTER_URL = "https://api.live.bilibili.com/live_user/v1/Master/info";
+var NO_ROOM_TTL_MS = 5 * 60 * 1e3;
+var cache = /* @__PURE__ */ new Map();
+function remember(session2, result) {
+  if (result.state === "error") {
+    cache.delete(session2);
+    return result;
+  }
+  cache.set(session2, {
+    result,
+    expiresAt: result.state === "no-room" ? Date.now() + NO_ROOM_TTL_MS : 0
+  });
+  return result;
+}
+async function accountMid(cookie, timeoutMs) {
+  const response = await fetch(NAV_URL, {
+    headers: { "User-Agent": UA2, Referer: "https://www.bilibili.com/", Cookie: cookie },
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const payload = await response.json().catch(() => null);
+  if (!payload) throw new BiliError("登录状态返回了无法解析的响应");
+  if (payload.code !== 0 || payload.data?.isLogin !== true) return null;
+  const mid = Number(payload.data?.mid ?? 0);
+  const uname = String(payload.data?.uname ?? "").trim();
+  if (!(mid > 0)) return null;
+  return { mid, uname };
+}
+async function masterRoomId(cookie, mid, timeoutMs) {
+  const response = await fetch(`${MASTER_URL}?uid=${mid}`, {
+    headers: { "User-Agent": UA2, Referer: "https://live.bilibili.com/", Cookie: cookie },
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const payload = await response.json().catch(() => null);
+  if (!payload) throw new BiliError("主播信息返回了无法解析的响应");
+  if (payload.code !== 0) throw new BiliError(`读取主播信息失败（${payload.code}）`, payload.code);
+  const roomId = Number(payload.data?.room_id ?? 0);
+  return roomId > 0 ? roomId : null;
+}
+async function resolveOwnRoom(timeoutMs, preferCustomCredential = true) {
+  let cookie;
+  try {
+    cookie = buildCookie(preferCustomCredential);
+  } catch {
+    return remember("", { state: "signed-out" });
+  }
+  const session2 = cookieValue(cookie, "SESSDATA");
+  const hit = cache.get(session2);
+  if (hit !== void 0 && (hit.expiresAt === 0 || hit.expiresAt > Date.now())) {
+    return hit.result;
+  }
+  let account;
+  try {
+    account = await accountMid(cookie, timeoutMs);
+  } catch (error) {
+    return remember(session2, detectionFailure(error));
+  }
+  if (account === null) return remember(session2, { state: "signed-out" });
+  let roomId;
+  try {
+    roomId = await masterRoomId(cookie, account.mid, timeoutMs);
+  } catch (error) {
+    return remember(session2, detectionFailure(error));
+  }
+  if (roomId === null) return remember(session2, { state: "no-room" });
+  return remember(session2, { state: "ok", roomId, uname: account.uname });
+}
+function detectionFailure(error) {
+  const message = error instanceof BiliError && error.message !== "" ? error.message : "识别自己的直播间失败";
+  return { state: "error", message };
+}
+
 // src/qrlogin.ts
 var import_qrcode = __toESM(require_qrcode(), 1);
 var import_svg_tag = __toESM(require_svg_tag(), 1);
@@ -3591,6 +3666,15 @@ async function route(request, response, config) {
         loggedInAt: scanned.loggedInAt
       }
     });
+    return;
+  }
+  if (path === "/api/own-room" && request.method === "GET") {
+    if (!limits.showOwnRoom) {
+      sendJson(response, 200, { ok: true, state: "disabled" });
+      return;
+    }
+    const result = await resolveOwnRoom(limits.requestTimeoutMs, limits.preferCustomCredential);
+    sendJson(response, 200, { ok: true, ...result });
     return;
   }
   if (path === "/api/qr-login/start" && request.method === "POST") {

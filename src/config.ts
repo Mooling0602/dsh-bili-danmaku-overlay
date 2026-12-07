@@ -93,6 +93,13 @@ export interface Config {
   showEnterMessages: Volatile<boolean>
   /** Whether super chat messages are rendered. */
   showSuperChat: Volatile<boolean>
+  /**
+   * Whether the ball menu pins the auto-detected own live room.
+   *
+   * The Host gates the detection route with this flag, so turning it off also
+   * stops the two upstream calls the detection makes.
+   */
+  showOwnRoom: Volatile<boolean>
   /** Request timeout for outbound Bilibili calls, in milliseconds. */
   requestTimeoutMs: Volatile<number>
   /**
@@ -175,6 +182,11 @@ export const Config = Schema.object({
     .volatile()
     .description('Show super chat messages in the overlay.')
     .i18n({ zh: '在浮层显示醒目留言。' }),
+  showOwnRoom: Schema.boolean()
+    .default(true)
+    .volatile()
+    .description('Pin the signed-in account\'s own live room in the ball menu. Turning it off stops the detection calls as well.')
+    .i18n({ zh: '显示「我的直播间」。在悬浮球菜单中固定显示自动识别的本账号直播间，关闭后不再识别。' }),
   requestTimeoutMs: Schema.natural()
     .min(3000)
     .max(60_000)
@@ -244,6 +256,8 @@ export interface Limits {
   readonly showEnterMessages: boolean
   /** Whether super chat messages are rendered. */
   readonly showSuperChat: boolean
+  /** Whether the ball menu pins the auto-detected own room. */
+  readonly showOwnRoom: boolean
   /**
    * Whether the page checks the stored login when it loads.
    *
@@ -269,6 +283,7 @@ export function readLimits(config: Partial<Config> | undefined): Limits {
     requestTimeoutMs: readNumber(config?.requestTimeoutMs, DEFAULT_REQUEST_TIMEOUT_MS),
     showEnterMessages: readField(config?.showEnterMessages, true),
     showSuperChat: readField(config?.showSuperChat, true),
+    showOwnRoom: readField(config?.showOwnRoom, true),
     checkCredentialOnLoad: readField(config?.checkCredentialOnLoad, true),
     // True by default so an installation that already maintained refs credentials keeps
     // using them after upgrading. Reading the scanned store first would silently move
